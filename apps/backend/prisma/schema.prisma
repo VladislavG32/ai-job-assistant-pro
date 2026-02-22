@@ -1,0 +1,251 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum ResumeStatus {
+  DRAFT
+  READY
+  ARCHIVED
+}
+
+enum GenerationStatus {
+  QUEUED
+  PROCESSING
+  DONE
+  FAILED
+}
+
+enum SavedVacancyStatus {
+  SAVED
+  APPLIED
+  INTERVIEW
+  REJECTED
+  OFFER
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  CANCELED
+  REFUNDED
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELED
+  EXPIRED
+  TRIAL
+}
+
+model User {
+  id            String              @id @default(cuid())
+  email         String              @unique
+  passwordHash  String?             @map("password_hash")
+  googleId      String?             @unique @map("google_id")
+  name          String?
+  role          UserRole            @default(USER)
+  plan          String              @default("FREE")
+  credits       Int                 @default(0)
+  createdAt     DateTime            @default(now()) @map("created_at")
+  updatedAt     DateTime            @updatedAt @map("updated_at")
+
+  profile            UserProfile?
+  resumes            Resume[]
+  resumeGenerations  ResumeGeneration[]
+  savedVacancies     SavedVacancy[]
+  interviewPlans     InterviewPlan[]
+  payments           Payment[]
+  subscriptions      Subscription[]
+  creditTransactions CreditTransaction[]
+  auditLogs          AuditLog[]
+
+  @@map("users")
+}
+
+model UserProfile {
+  id           String    @id @default(cuid())
+  userId       String    @unique @map("user_id")
+  profession   String?
+  targetRole   String?   @map("target_role")
+  seniority    String?
+  region       String?
+  salaryTarget String?   @map("salary_target")
+  skillsJson   Json      @default("[]") @map("skills_json")
+  language     String?   @default("ru")
+  goal         String?
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+model Resume {
+  id             String      @id @default(cuid())
+  userId         String      @map("user_id")
+  title          String
+  sourceFileUrl  String?     @map("source_file_url")
+  parsedDataJson Json?       @map("parsed_data_json")
+  version        Int         @default(1)
+  status         ResumeStatus @default(DRAFT)
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  generations       ResumeGeneration[]
+
+  @@index([userId])
+  @@map("resumes")
+}
+
+model ResumeGeneration {
+  id          String           @id @default(cuid())
+  userId      String           @map("user_id")
+  resumeId    String?          @map("resume_id")
+  vacancyId   String?          @map("vacancy_id")
+  requestJson Json             @map("request_json")
+  resultJson  Json?            @map("result_json")
+  fileUrl     String?          @map("file_url")
+  status      GenerationStatus @default(QUEUED)
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resume Resume? @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+  vacancy Vacancy? @relation(fields: [vacancyId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([status])
+  @@map("resume_generations")
+}
+
+model Vacancy {
+  id         String    @id @default(cuid())
+  provider   String
+  externalId String    @map("external_id")
+  url        String
+  title      String
+  company    String
+  region     String?
+  salary     String?
+  rawJson    Json      @map("raw_json")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  savedBy      SavedVacancy[]
+  generations  ResumeGeneration[]
+  interviewPlans InterviewPlan[]
+
+  @@unique([provider, externalId])
+  @@index([provider, externalId])
+  @@map("vacancies")
+}
+
+model SavedVacancy {
+  id        String            @id @default(cuid())
+  userId    String            @map("user_id")
+  vacancyId String            @map("vacancy_id")
+  status    SavedVacancyStatus @default(SAVED)
+  notes     String?
+  createdAt DateTime          @default(now()) @map("created_at")
+  updatedAt DateTime          @updatedAt @map("updated_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vacancy Vacancy @relation(fields: [vacancyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, vacancyId])
+  @@index([userId, status])
+  @@map("saved_vacancies")
+}
+
+model InterviewPlan {
+  id            String   @id @default(cuid())
+  userId        String   @map("user_id")
+  vacancyId     String?  @map("vacancy_id")
+  role          String
+  planJson      Json     @map("plan_json")
+  resourcesJson Json?    @map("resources_json")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vacancy Vacancy? @relation(fields: [vacancyId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@map("interview_plans")
+}
+
+model Payment {
+  id                String       @id @default(cuid())
+  userId            String       @map("user_id")
+  provider          String
+  amount            Float
+  currency          String
+  status            PaymentStatus @default(PENDING)
+  providerPaymentId String?      @map("provider_payment_id")
+  rawJson           Json?        @map("raw_json")
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([provider, providerPaymentId])
+  @@map("payments")
+}
+
+model Subscription {
+  id          String             @id @default(cuid())
+  userId       String            @map("user_id")
+  planCode     String            @map("plan_code")
+  status       SubscriptionStatus @default(TRIAL)
+  periodStart  DateTime?         @map("period_start")
+  periodEnd    DateTime?         @map("period_end")
+  autoRenew    Boolean           @default(false) @map("auto_renew")
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@map("subscriptions")
+}
+
+model CreditTransaction {
+  id              String   @id @default(cuid())
+  userId          String   @map("user_id")
+  delta           Int
+  reason          String
+  relatedEntityId String?  @map("related_entity_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("credit_transactions")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?  @map("user_id")
+  action    String
+  metaJson  Json?    @map("meta_json")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, action])
+  @@map("audit_logs")
+}

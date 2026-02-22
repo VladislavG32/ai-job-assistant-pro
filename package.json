@@ -1,0 +1,21 @@
+{
+  "name": "ai-job-assistant-pro",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "dev": "turbo run dev --parallel",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "db:up": "docker compose up -d postgres redis minio",
+    "db:down": "docker compose down",
+    "backend:prisma:generate": "pnpm --filter @job-assistant/backend prisma:generate",
+    "backend:prisma:migrate": "pnpm --filter @job-assistant/backend prisma:migrate",
+    "backend:seed": "pnpm --filter @job-assistant/backend seed"
+  },
+  "devDependencies": {
+    "turbo": "^2.1.3"
+  }
+}

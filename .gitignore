@@ -1,0 +1,14 @@
+node_modules
+.pnpm-store
+.next
+dist
+coverage
+.env
+.env.local
+.env.*.local
+*.log
+.DS_Store
+apps/backend/prisma/dev.db
+apps/backend/prisma/dev.db-journal
+uploads
+tmp

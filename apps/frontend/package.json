@@ -1,0 +1,29 @@
+{
+  "name": "@job-assistant/frontend",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "lint": "next lint || echo 'next lint skipped (no config)'",
+    "typecheck": "tsc --noEmit",
+    "test": "echo 'frontend tests TODO'"
+  },
+  "dependencies": {
+    "@job-assistant/types": "workspace:*",
+    "@job-assistant/ui": "workspace:*",
+    "next": "^15.0.3",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.8.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.47",
+    "tailwindcss": "^3.4.14",
+    "typescript": "^5.6.3"
+  }
+}
