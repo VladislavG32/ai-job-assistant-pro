@@ -11,6 +11,7 @@ type OpenAiChatCompletionResponse = {
   error?: {
     message?: string;
     type?: string;
+    code?: string;
   };
 };
 
@@ -21,18 +22,6 @@ export class OpenAiProvider implements AiProvider {
   constructor(private readonly configService: ConfigService) {}
 
   async generateResume(input: ResumeGenerationAiInput): Promise<ResumeGenerationAiOutput> {
-    const apiKey = this.configService.get<string>('OPENAI_API_KEY') || this.configService.get<string>('AI_API_KEY');
-    if (!apiKey) {
-      throw new InternalServerErrorException(
-        'OPENAI_API_KEY (или AI_API_KEY) не задан. Укажи ключ в apps/backend/.env',
-      );
-    }
-
-    const baseUrl = (this.configService.get<string>('OPENAI_BASE_URL') || 'https://api.openai.com/v1').replace(/\/$/, '');
-    const model = this.configService.get<string>('OPENAI_MODEL') || 'gpt-4.1-mini';
-    const temperatureRaw = this.configService.get<string>('OPENAI_TEMPERATURE');
-    const temperature = temperatureRaw ? Number(temperatureRaw) : 0.2;
-
     const systemPrompt = [
       'Ты карьерный AI-ассистент и опытный tech recruiter.',
       'Твоя задача: адаптировать резюме под вакансию и вернуть строго JSON.',
@@ -68,40 +57,138 @@ export class OpenAiProvider implements AiProvider {
       ],
     };
 
-    const body = {
+    const parsed = await this.chatJson({
+      systemPrompt,
+      userPayload: userPrompt,
+      jsonModePreferred: true,
+      logTag: 'resume.generate',
+    });
+
+    return this.normalizeOutput(parsed);
+  }
+
+  private async chatJson(params: {
+    systemPrompt: string;
+    userPayload: unknown;
+    jsonModePreferred?: boolean;
+    logTag: string;
+  }): Promise<any> {
+    const apiKey = this.getApiKey();
+    const baseUrl = this.getBaseUrl();
+    const model = this.getModel();
+    const temperature = this.getTemperature();
+
+    this.logger.log(
+      `[${params.logTag}] provider=openai baseUrl=${baseUrl} model=${model} temp=${temperature}`,
+    );
+
+    const baseBody: Record<string, any> = {
       model,
-      temperature: Number.isFinite(temperature) ? temperature : 0.2,
-      response_format: { type: 'json_object' },
+      temperature,
       messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: JSON.stringify(userPrompt) },
+        { role: 'system', content: params.systemPrompt },
+        { role: 'user', content: JSON.stringify(params.userPayload) },
       ],
     };
 
-    const response = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify(body),
-    });
+    const bodyWithJsonMode = params.jsonModePreferred
+      ? { ...baseBody, response_format: { type: 'json_object' } }
+      : baseBody;
 
-    const json = (await response.json()) as OpenAiChatCompletionResponse;
+    try {
+      const content = await this.requestCompletion({ apiKey, baseUrl, body: bodyWithJsonMode });
+      return this.safeParseJson(content);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      const looksLikeJsonModeIssue =
+        msg.toLowerCase().includes('response_format') ||
+        msg.toLowerCase().includes('json_object') ||
+        msg.toLowerCase().includes('unsupported');
 
-    if (!response.ok) {
-      const apiError = json?.error?.message || `HTTP ${response.status}`;
-      this.logger.error(`OpenAI error: ${apiError}`);
-      throw new InternalServerErrorException(`Ошибка AI provider (OpenAI): ${apiError}`);
+      if (!params.jsonModePreferred || !looksLikeJsonModeIssue) {
+        throw error;
+      }
+
+      this.logger.warn(
+        `[${params.logTag}] response_format unsupported by provider/model, retrying without response_format`,
+      );
+
+      const content = await this.requestCompletion({ apiKey, baseUrl, body: baseBody });
+      return this.safeParseJson(content);
     }
+  }
 
-    const content = this.normalizeContent(json.choices?.[0]?.message?.content);
-    if (!content) {
-      throw new InternalServerErrorException('AI provider вернул пустой ответ');
+  private async requestCompletion(params: {
+    apiKey: string;
+    baseUrl: string;
+    body: Record<string, any>;
+  }): Promise<string> {
+    const timeoutMsRaw = this.configService.get<string>('OPENAI_TIMEOUT_MS');
+    const timeoutMs = Number.isFinite(Number(timeoutMsRaw)) ? Number(timeoutMsRaw) : 60_000;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const response = await fetch(`${params.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${params.apiKey}`,
+        },
+        body: JSON.stringify(params.body),
+        signal: controller.signal,
+      });
+
+      const json = (await response.json()) as OpenAiChatCompletionResponse;
+
+      if (!response.ok) {
+        const apiError = json?.error?.message || `HTTP ${response.status}`;
+        this.logger.error(`OpenAI error: ${apiError}`);
+        throw new InternalServerErrorException(`Ошибка AI provider (OpenAI): ${apiError}`);
+      }
+
+      const content = this.normalizeContent(json.choices?.[0]?.message?.content);
+      if (!content) {
+        throw new InternalServerErrorException('AI provider вернул пустой ответ');
+      }
+
+      return content;
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        throw new InternalServerErrorException(`AI provider timeout (${timeoutMs} ms)`);
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
     }
+  }
 
-    const parsed = this.safeParseJson(content);
-    return this.normalizeOutput(parsed);
+  private getApiKey(): string {
+    const apiKey =
+      this.configService.get<string>('OPENAI_API_KEY') || this.configService.get<string>('AI_API_KEY');
+    if (!apiKey) {
+      throw new InternalServerErrorException(
+        'OPENAI_API_KEY (или AI_API_KEY) не задан. Укажи ключ в apps/backend/.env',
+      );
+    }
+    return apiKey;
+  }
+
+  private getBaseUrl(): string {
+    return (this.configService.get<string>('OPENAI_BASE_URL') || 'https://api.openai.com/v1').replace(
+      /\/$/,
+      '',
+    );
+  }
+
+  private getModel(): string {
+    return this.configService.get<string>('OPENAI_MODEL') || 'gpt-4.1-mini';
+  }
+
+  private getTemperature(): number {
+    const raw = this.configService.get<string>('OPENAI_TEMPERATURE');
+    const num = raw ? Number(raw) : 0.2;
+    return Number.isFinite(num) ? num : 0.2;
   }
 
   private normalizeContent(
@@ -143,9 +230,7 @@ export class OpenAiProvider implements AiProvider {
 
     return {
       title:
-        typeof raw?.title === 'string' && raw.title.trim()
-          ? raw.title.trim()
-          : 'Adapted Resume',
+        typeof raw?.title === 'string' && raw.title.trim() ? raw.title.trim() : 'Adapted Resume',
       summary:
         typeof raw?.summary === 'string' && raw.summary.trim()
           ? raw.summary.trim()

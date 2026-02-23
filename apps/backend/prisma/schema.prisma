@@ -48,17 +48,34 @@ enum SubscriptionStatus {
   TRIAL
 }
 
+enum SalaryCurrency {
+  RUB
+  USD
+  EUR
+}
+
+enum SalaryPeriod {
+  MONTH
+  YEAR
+}
+
+enum WorkFormat {
+  REMOTE
+  HYBRID
+  OFFICE
+}
+
 model User {
-  id            String              @id @default(cuid())
-  email         String              @unique
-  passwordHash  String?             @map("password_hash")
-  googleId      String?             @unique @map("google_id")
-  name          String?
-  role          UserRole            @default(USER)
-  plan          String              @default("FREE")
-  credits       Int                 @default(0)
-  createdAt     DateTime            @default(now()) @map("created_at")
-  updatedAt     DateTime            @updatedAt @map("updated_at")
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String?  @map("password_hash")
+  googleId     String?  @unique @map("google_id")
+  name         String?
+  role         UserRole @default(USER)
+  plan         String   @default("FREE")
+  credits      Int      @default(0)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
 
   profile            UserProfile?
   resumes            Resume[]
@@ -74,18 +91,24 @@ model User {
 }
 
 model UserProfile {
-  id           String    @id @default(cuid())
-  userId       String    @unique @map("user_id")
-  profession   String?
-  targetRole   String?   @map("target_role")
-  seniority    String?
-  region       String?
-  salaryTarget String?   @map("salary_target")
-  skillsJson   Json      @default("[]") @map("skills_json")
-  language     String?   @default("ru")
-  goal         String?
-  createdAt    DateTime  @default(now()) @map("created_at")
-  updatedAt    DateTime  @updatedAt @map("updated_at")
+  id                String         @id @default(cuid())
+  userId            String         @unique @map("user_id")
+  profession        String?
+  targetRole        String?        @map("target_role")
+  seniority         String?
+  region            String?
+  country           String?        @map("country")
+  salaryTarget      String?        @map("salary_target")
+  expectedSalaryMin Int?           @map("expected_salary_min")
+  expectedSalaryMax Int?           @map("expected_salary_max")
+  salaryCurrency    SalaryCurrency @default(RUB) @map("salary_currency")
+  salaryPeriod      SalaryPeriod   @default(MONTH) @map("salary_period")
+  workFormat        WorkFormat?    @map("work_format")
+  skillsJson        Json           @default("[]") @map("skills_json")
+  language          String?        @default("ru")
+  goal              String?
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -93,18 +116,18 @@ model UserProfile {
 }
 
 model Resume {
-  id             String      @id @default(cuid())
-  userId         String      @map("user_id")
+  id             String       @id @default(cuid())
+  userId         String       @map("user_id")
   title          String
-  sourceFileUrl  String?     @map("source_file_url")
-  parsedDataJson Json?       @map("parsed_data_json")
-  version        Int         @default(1)
+  sourceFileUrl  String?      @map("source_file_url")
+  parsedDataJson Json?        @map("parsed_data_json")
+  version        Int          @default(1)
   status         ResumeStatus @default(DRAFT)
-  createdAt      DateTime    @default(now()) @map("created_at")
-  updatedAt      DateTime    @updatedAt @map("updated_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
 
-  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  generations       ResumeGeneration[]
+  user        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  generations ResumeGeneration[]
 
   @@index([userId])
   @@map("resumes")
@@ -122,8 +145,8 @@ model ResumeGeneration {
   createdAt   DateTime         @default(now()) @map("created_at")
   updatedAt   DateTime         @updatedAt @map("updated_at")
 
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  resume Resume? @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resume  Resume?  @relation(fields: [resumeId], references: [id], onDelete: SetNull)
   vacancy Vacancy? @relation(fields: [vacancyId], references: [id], onDelete: SetNull)
 
   @@index([userId])
@@ -132,20 +155,20 @@ model ResumeGeneration {
 }
 
 model Vacancy {
-  id         String    @id @default(cuid())
+  id         String   @id @default(cuid())
   provider   String
-  externalId String    @map("external_id")
+  externalId String   @map("external_id")
   url        String
   title      String
   company    String
   region     String?
   salary     String?
-  rawJson    Json      @map("raw_json")
-  createdAt  DateTime  @default(now()) @map("created_at")
-  updatedAt  DateTime  @updatedAt @map("updated_at")
+  rawJson    Json     @map("raw_json")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
 
-  savedBy      SavedVacancy[]
-  generations  ResumeGeneration[]
+  savedBy        SavedVacancy[]
+  generations    ResumeGeneration[]
   interviewPlans InterviewPlan[]
 
   @@unique([provider, externalId])
@@ -154,13 +177,13 @@ model Vacancy {
 }
 
 model SavedVacancy {
-  id        String            @id @default(cuid())
-  userId    String            @map("user_id")
-  vacancyId String            @map("vacancy_id")
+  id        String             @id @default(cuid())
+  userId    String             @map("user_id")
+  vacancyId String             @map("vacancy_id")
   status    SavedVacancyStatus @default(SAVED)
   notes     String?
-  createdAt DateTime          @default(now()) @map("created_at")
-  updatedAt DateTime          @updatedAt @map("updated_at")
+  createdAt DateTime           @default(now()) @map("created_at")
+  updatedAt DateTime           @updatedAt @map("updated_at")
 
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   vacancy Vacancy @relation(fields: [vacancyId], references: [id], onDelete: Cascade)
@@ -180,7 +203,7 @@ model InterviewPlan {
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
-  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   vacancy Vacancy? @relation(fields: [vacancyId], references: [id], onDelete: SetNull)
 
   @@index([userId])
@@ -188,16 +211,16 @@ model InterviewPlan {
 }
 
 model Payment {
-  id                String       @id @default(cuid())
-  userId            String       @map("user_id")
+  id                String        @id @default(cuid())
+  userId            String        @map("user_id")
   provider          String
   amount            Float
   currency          String
   status            PaymentStatus @default(PENDING)
-  providerPaymentId String?      @map("provider_payment_id")
-  rawJson           Json?        @map("raw_json")
-  createdAt         DateTime     @default(now()) @map("created_at")
-  updatedAt         DateTime     @updatedAt @map("updated_at")
+  providerPaymentId String?       @map("provider_payment_id")
+  rawJson           Json?         @map("raw_json")
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -208,14 +231,14 @@ model Payment {
 
 model Subscription {
   id          String             @id @default(cuid())
-  userId       String            @map("user_id")
-  planCode     String            @map("plan_code")
-  status       SubscriptionStatus @default(TRIAL)
-  periodStart  DateTime?         @map("period_start")
-  periodEnd    DateTime?         @map("period_end")
-  autoRenew    Boolean           @default(false) @map("auto_renew")
-  createdAt    DateTime          @default(now()) @map("created_at")
-  updatedAt    DateTime          @updatedAt @map("updated_at")
+  userId      String             @map("user_id")
+  planCode    String             @map("plan_code")
+  status      SubscriptionStatus @default(TRIAL)
+  periodStart DateTime?          @map("period_start")
+  periodEnd   DateTime?          @map("period_end")
+  autoRenew   Boolean            @default(false) @map("auto_renew")
+  createdAt   DateTime           @default(now()) @map("created_at")
+  updatedAt   DateTime           @updatedAt @map("updated_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
